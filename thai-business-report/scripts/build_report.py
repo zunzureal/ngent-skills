@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Build a clean A4 Word report (Thai or English) from a JSON spec.
+"""Build a formal A4 Word report (Thai or English) from a JSON spec, laid out like one typed in Word.
 
-Usage: python3 build_report.py spec.json out.docx [--font Tahoma]
+Usage: python3 build_report.py spec.json out.docx [--font "TH Sarabun New"]
 Needs python-docx (pip install python-docx).
 """
 import argparse
@@ -16,15 +16,11 @@ from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Cm, Pt, RGBColor
 
-INK = RGBColor(0x1F, 0x29, 0x37)
-MUTED = RGBColor(0x6B, 0x72, 0x80)
-ACCENT = RGBColor(0x0F, 0x76, 0x6E)
-GOOD = RGBColor(0x15, 0x80, 0x3D)
-BAD = RGBColor(0xB9, 0x1C, 0x1C)
-HEADER_FILL = "0F766E"
-STRIPE_FILL = "F3F4F6"
-KPI_FILL = "F0FDFA"
-RULE = "D1D5DB"
+INK = RGBColor(0, 0, 0)
+HEADER_FILL = "E7E6E6"
+RULE = "000000"
+BODY = 16
+SMALL = 14
 
 
 def set_font(run_or_style, font, size=None, bold=None, color=None):
@@ -66,7 +62,7 @@ def shade(cell, fill):
     tcpr.append(shd)
 
 
-def cell_margins(table, top=60, bottom=60, side=100):
+def cell_margins(table, top=20, bottom=20, side=100):
     tblpr = table._tbl.tblPr
     mar = OxmlElement("w:tblCellMar")
     for name, value in (("top", top), ("bottom", bottom), ("left", side), ("right", side)):
@@ -77,18 +73,15 @@ def cell_margins(table, top=60, bottom=60, side=100):
     tblpr.append(mar)
 
 
-def borders(table, color=RULE, inside=True):
+def grid(table):
+    """Thin black lines on every edge, like a table typed in Word."""
     tblpr = table._tbl.tblPr
     node = OxmlElement("w:tblBorders")
-    edges = ["top", "bottom"] + (["insideH"] if inside else [])
     for edge in ["top", "left", "bottom", "right", "insideH", "insideV"]:
         el = OxmlElement(f"w:{edge}")
-        if edge in edges:
-            el.set(qn("w:val"), "single")
-            el.set(qn("w:sz"), "4")
-            el.set(qn("w:color"), color)
-        else:
-            el.set(qn("w:val"), "nil")
+        el.set(qn("w:val"), "single")
+        el.set(qn("w:sz"), "4")
+        el.set(qn("w:color"), RULE)
         node.append(el)
     tblpr.append(node)
 
@@ -118,60 +111,38 @@ def tight(p):
 
 
 def keep_row_together(row):
-    trpr = row._tr.get_or_add_trPr()
-    trpr.append(OxmlElement("w:cantSplit"))
+    row._tr.get_or_add_trPr().append(OxmlElement("w:cantSplit"))
 
 
 def repeat_header(row):
-    trpr = row._tr.get_or_add_trPr()
-    trpr.append(OxmlElement("w:tblHeader"))
+    row._tr.get_or_add_trPr().append(OxmlElement("w:tblHeader"))
 
 
-def paragraph(doc, text, font, size=10.5, color=INK, bold=False, italic=False, align=None, after=4):
+def paragraph(doc, text, font, size=BODY, bold=False, align=None, after=0, indent=False):
     p = doc.add_paragraph()
     p.paragraph_format.space_after = Pt(after)
-    p.paragraph_format.line_spacing = 1.15
-    if align:
+    p.paragraph_format.line_spacing = 1.0
+    if indent:
+        p.paragraph_format.first_line_indent = Cm(1.25)
+    if align is not None:
         p.alignment = align
-    add_runs(p, text, font, size, color, bold, italic)
+    add_runs(p, text, font, size, bold)
     return p
 
 
-def add_runs(p, text, font, size, color, bold=False, italic=False):
+def add_runs(p, text, font, size, bold=False):
     # **bold** spans inside text.
-    parts = str(text).split("**")
-    for index, part in enumerate(parts):
-        if not part:
-            continue
-        run = p.add_run(part)
-        set_font(run, font, size, bold or index % 2 == 1, color)
-        run.italic = italic
+    for index, part in enumerate(str(text).split("**")):
+        if part:
+            set_font(p.add_run(part), font, size, bold or index % 2 == 1, INK)
 
 
 def heading(doc, text, font):
     p = doc.add_paragraph()
-    p.paragraph_format.space_before = Pt(14)
-    p.paragraph_format.space_after = Pt(6)
+    p.paragraph_format.space_before = Pt(12)
+    p.paragraph_format.space_after = Pt(3)
     p.paragraph_format.keep_with_next = True
-    run = p.add_run(text)
-    set_font(run, font, 13, True, ACCENT)
-    pbdr = OxmlElement("w:pBdr")
-    bottom = OxmlElement("w:bottom")
-    bottom.set(qn("w:val"), "single")
-    bottom.set(qn("w:sz"), "6")
-    bottom.set(qn("w:space"), "2")
-    bottom.set(qn("w:color"), HEADER_FILL)
-    pbdr.append(bottom)
-    p._p.get_or_add_pPr().append(pbdr)
-
-
-def change_color(text):
-    t = str(text).strip()
-    if t.startswith("+"):
-        return GOOD
-    if t.startswith("-") or t.startswith("−"):
-        return BAD
-    return INK
+    set_font(p.add_run(text), font, BODY, True, INK)
 
 
 def is_number(text):
@@ -193,33 +164,30 @@ def table(doc, block, font, width_cm):
     t = doc.add_table(rows=1, cols=count)
     t.alignment = WD_TABLE_ALIGNMENT.CENTER
     t.autofit = False
-    borders(t)
-    cell_margins(t, 50, 50, 110)
+    grid(t)
+    cell_margins(t)
     bold_rows = set(block.get("bold_rows", []))
-    color_cols = set(block.get("change_cols", []))
     for i, name in enumerate(columns):
         cell = t.rows[0].cells[i]
-        cell.width = Cm(widths[i])
         shade(cell, HEADER_FILL)
         p = cell.paragraphs[0]
         tight(p)
-        p.alignment = WD_ALIGN_PARAGRAPH.LEFT if i == 0 else WD_ALIGN_PARAGRAPH.RIGHT
-        set_font(p.add_run(str(name)), font, 9.5, True, RGBColor(0xFF, 0xFF, 0xFF))
+        p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        set_font(p.add_run(str(name)), font, SMALL, True, INK)
     repeat_header(t.rows[0])
     for r, values in enumerate(rows):
         row = t.add_row()
         keep_row_together(row)
         for i, value in enumerate(values):
-            cell = row.cells[i]
-            cell.width = Cm(widths[i])
-            if r % 2 == 1:
-                shade(cell, STRIPE_FILL)
-            p = cell.paragraphs[0]
+            p = row.cells[i].paragraphs[0]
             tight(p)
-            numeric = i > 0 and is_number(value)
-            p.alignment = WD_ALIGN_PARAGRAPH.RIGHT if numeric or i > 0 else WD_ALIGN_PARAGRAPH.LEFT
-            color = change_color(value) if i in color_cols else INK
-            set_font(p.add_run(str(value)), font, 9.5, r in bold_rows, color)
+            if i == 0:
+                p.alignment = WD_ALIGN_PARAGRAPH.LEFT
+            elif is_number(value):
+                p.alignment = WD_ALIGN_PARAGRAPH.RIGHT
+            else:
+                p.alignment = WD_ALIGN_PARAGRAPH.LEFT
+            set_font(p.add_run(str(value)), font, SMALL, r in bold_rows, INK)
     fix_widths(t, widths)
     # A short table stays on one page with its heading.
     if len(rows) <= 15:
@@ -228,54 +196,58 @@ def table(doc, block, font, width_cm):
                 for para in cell.paragraphs:
                     para.paragraph_format.keep_with_next = True
     if block.get("note"):
-        paragraph(doc, block["note"], font, 8.5, MUTED, italic=True, after=6).paragraph_format.space_before = Pt(3)
+        note = block["note"]
+        if not note.startswith("หมายเหตุ") and not note.lower().startswith("note"):
+            note = "หมายเหตุ: " + note
+        paragraph(doc, note, font, SMALL, after=6).paragraph_format.space_before = Pt(2)
     else:
-        doc.add_paragraph().paragraph_format.space_after = Pt(2)
+        doc.add_paragraph().paragraph_format.space_after = Pt(0)
 
 
 def kpis(doc, items, font, width_cm):
-    count = len(items)
-    t = doc.add_table(rows=1, cols=count)
-    t.alignment = WD_TABLE_ALIGNMENT.CENTER
-    t.autofit = False
-    borders(t, color="FFFFFF", inside=False)
-    cell_margins(t, 120, 120, 140)
-    fix_widths(t, [width_cm / count] * count)
-    for i, item in enumerate(items):
-        cell = t.rows[0].cells[i]
-        cell.width = Cm(width_cm / count)
-        shade(cell, KPI_FILL)
-        p = cell.paragraphs[0]
-        tight(p)
-        set_font(p.add_run(item["label"]), font, 8.5, False, MUTED)
-        p = cell.add_paragraph()
-        tight(p)
-        p.paragraph_format.space_before = Pt(2)
-        set_font(p.add_run(item["value"]), font, 16, True, INK)
-        if item.get("change"):
-            p = cell.add_paragraph()
-            tight(p)
-            set_font(p.add_run(item["change"]), font, 8.5, True, change_color(item["change"]))
-    doc.add_paragraph().paragraph_format.space_after = Pt(2)
+    """Key numbers as one plain table: labels on top, figures and change below."""
+    block = {
+        "columns": [item["label"] for item in items],
+        "rows": [[f'{item["value"]} ({item["change"]})' if item.get("change") else item["value"] for item in items]],
+        "first_col_ratio": 1 / len(items),
+    }
+    table(doc, block, font, width_cm)
+    for cell in doc.tables[-1].rows[1].cells:
+        cell.paragraphs[0].alignment = WD_ALIGN_PARAGRAPH.CENTER
 
 
 def bullets(doc, items, font):
     for item in items:
         p = doc.add_paragraph()
-        p.paragraph_format.left_indent = Cm(0.6)
-        p.paragraph_format.first_line_indent = Cm(-0.4)
-        p.paragraph_format.space_after = Pt(3)
-        p.paragraph_format.line_spacing = 1.15
-        set_font(p.add_run("•  "), font, 10.5, True, ACCENT)
-        add_runs(p, item, font, 10.5, INK)
+        p.paragraph_format.left_indent = Cm(1.75)
+        p.paragraph_format.first_line_indent = Cm(-0.5)
+        p.paragraph_format.space_after = Pt(0)
+        p.paragraph_format.line_spacing = 1.0
+        set_font(p.add_run("-\t"), font, BODY, False, INK)
+        p.paragraph_format.tab_stops.add_tab_stop(Cm(1.75))
+        add_runs(p, item, font, BODY)
 
 
-def footer(section, text, font):
-    p = section.footer.paragraphs[0]
+def numbered(doc, items, font):
+    for index, item in enumerate(items, 1):
+        p = doc.add_paragraph()
+        p.paragraph_format.left_indent = Cm(1.85)
+        p.paragraph_format.first_line_indent = Cm(-0.6)
+        p.paragraph_format.space_after = Pt(0)
+        p.paragraph_format.line_spacing = 1.0
+        p.paragraph_format.tab_stops.add_tab_stop(Cm(1.85))
+        set_font(p.add_run(f"({index})\t"), font, BODY, False, INK)
+        add_runs(p, item, font, BODY)
+
+
+def page_number(section, font):
+    """Page number at the top center as - 2 -, left off the first page."""
+    section.different_first_page_header_footer = True
+    p = section.header.paragraphs[0]
     p.alignment = WD_ALIGN_PARAGRAPH.CENTER
-    set_font(p.add_run(text + "   |   หน้า "), font, 8, False, MUTED)
+    set_font(p.add_run("- "), font, BODY, False, INK)
     run = p.add_run()
-    set_font(run, font, 8, False, MUTED)
+    set_font(run, font, BODY, False, INK)
     for kind, value in (("begin", None), (None, "PAGE"), ("end", None)):
         if kind:
             el = OxmlElement("w:fldChar")
@@ -285,6 +257,29 @@ def footer(section, text, font):
             el.set(qn("xml:space"), "preserve")
             el.text = value
         run._r.append(el)
+    set_font(p.add_run(" -"), font, BODY, False, INK)
+
+
+def memo(doc, block, font):
+    for label, key in (("เรื่อง", "subject"), ("เรียน", "to"), ("สิ่งที่ส่งมาด้วย", "attachments")):
+        if block.get(key):
+            p = paragraph(doc, "", font, after=3)
+            set_font(p.add_run(label), font, BODY, True, INK)
+            set_font(p.add_run("  " + block[key]), font, BODY, False, INK)
+
+
+def signature(doc, block, font, width_cm):
+    doc.add_paragraph()
+    lines = ["(ลงชื่อ) ................................................"]
+    if block.get("name"):
+        lines.append(f'({block["name"]})')
+    for key in ("position", "date"):
+        if block.get(key):
+            lines.append(block[key])
+    for line in lines:
+        p = paragraph(doc, line, font, align=WD_ALIGN_PARAGRAPH.CENTER)
+        p.paragraph_format.left_indent = Cm(width_cm / 2)
+        p.paragraph_format.keep_with_next = True
 
 
 def build(spec, out, font):
@@ -292,22 +287,28 @@ def build(spec, out, font):
     section = doc.sections[0]
     section.orientation = WD_ORIENT.PORTRAIT
     section.page_width, section.page_height = Cm(21), Cm(29.7)
-    for side in ("left_margin", "right_margin"):
-        setattr(section, side, Cm(2))
-    section.top_margin, section.bottom_margin = Cm(1.8), Cm(1.8)
-    width = 21 - 4
+    section.left_margin, section.right_margin = Cm(3), Cm(2)
+    section.top_margin, section.bottom_margin = Cm(2.5), Cm(2)
+    section.header_distance = Cm(1.2)
+    width = 21 - 5
     normal = doc.styles["Normal"]
-    set_font(normal, font, 10.5, None, INK)
-    normal.paragraph_format.space_after = Pt(4)
+    set_font(normal, font, BODY, None, INK)
+    normal.paragraph_format.space_after = Pt(0)
+    normal.paragraph_format.line_spacing = 1.0
     doc.core_properties.title = spec.get("title", "")
+    doc.core_properties.author = spec.get("author", "")
 
+    center = WD_ALIGN_PARAGRAPH.CENTER
+    paragraph(doc, spec["title"], font, 20, bold=True, align=center)
     if spec.get("eyebrow"):
-        paragraph(doc, spec["eyebrow"].upper(), font, 9, ACCENT, bold=True, after=2)
-    paragraph(doc, spec["title"], font, 22, INK, bold=True, after=2)
+        paragraph(doc, spec["eyebrow"], font, 18, bold=True, align=center)
     if spec.get("subtitle"):
-        paragraph(doc, spec["subtitle"], font, 12, MUTED, after=2)
+        paragraph(doc, spec["subtitle"], font, align=center)
     if spec.get("meta"):
-        paragraph(doc, spec["meta"], font, 9, MUTED, after=10)
+        paragraph(doc, spec["meta"], font, SMALL, align=center)
+    doc.add_paragraph()
+    if spec.get("memo"):
+        memo(doc, spec["memo"], font)
     if spec.get("kpis"):
         kpis(doc, spec["kpis"], font, width)
 
@@ -317,9 +318,11 @@ def build(spec, out, font):
         for part in block.get("content", []):
             kind = part.get("type")
             if kind == "text":
-                paragraph(doc, part["text"], font)
+                paragraph(doc, part["text"], font, after=3, indent=True)
             elif kind == "bullets":
                 bullets(doc, part["items"], font)
+            elif kind == "numbered":
+                numbered(doc, part["items"], font)
             elif kind == "table":
                 table(doc, part, font, width)
             elif kind == "kpis":
@@ -328,9 +331,13 @@ def build(spec, out, font):
                 sys.exit(f"Unknown content type: {kind}")
 
     if spec.get("source"):
-        p = paragraph(doc, spec["source"], font, 8.5, MUTED, italic=True)
-        p.paragraph_format.space_before = Pt(12)
-    footer(section, spec.get("footer", spec["title"]), font)
+        source = spec["source"]
+        if not source.startswith("ที่มา") and not source.lower().startswith("source"):
+            source = "ที่มา: " + source
+        paragraph(doc, source, font, SMALL).paragraph_format.space_before = Pt(12)
+    if spec.get("signature"):
+        signature(doc, spec["signature"], font, width)
+    page_number(section, font)
     doc.save(out)
 
 
@@ -338,7 +345,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("spec")
     parser.add_argument("out")
-    parser.add_argument("--font", default="Tahoma")
+    parser.add_argument("--font", default="TH Sarabun New")
     args = parser.parse_args()
     with open(args.spec, encoding="utf-8") as handle:
         spec = json.load(handle)
