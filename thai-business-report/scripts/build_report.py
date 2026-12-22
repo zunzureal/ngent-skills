@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Build a formal A4 Word report (Thai or English) from a JSON spec, laid out like one typed in Word.
 
-Usage: python3 build_report.py spec.json out.docx [--font "TH Sarabun New"]
+Usage: python3 build_report.py spec.json [more.json ...] out.docx [--font "TH Sarabun New"]
+Later spec files add their sections after the earlier ones and set any other field they carry.
 Needs python-docx (pip install python-docx).
 """
 import argparse
@@ -341,15 +342,25 @@ def build(spec, out, font):
     doc.save(out)
 
 
+def load(paths):
+    spec = {}
+    sections = []
+    for path in paths:
+        with open(path, encoding="utf-8") as handle:
+            part = json.load(handle)
+        sections += part.pop("sections", [])
+        spec.update(part)
+    spec["sections"] = sections
+    return spec
+
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("spec")
+    parser.add_argument("specs", nargs="+", metavar="spec")
     parser.add_argument("out")
     parser.add_argument("--font", default="TH Sarabun New")
     args = parser.parse_args()
-    with open(args.spec, encoding="utf-8") as handle:
-        spec = json.load(handle)
-    build(spec, args.out, args.font)
+    build(load(args.specs), args.out, args.font)
     print(args.out)
 
 

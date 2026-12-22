@@ -19,14 +19,20 @@ yourself and do not use another library.
 2. Check the arithmetic before writing: totals add up, margins and changes match the numbers,
    the balance sheet balances. Fix or flag anything that does not.
 3. Write the spec as JSON (shape below). Read `templates/financial-summary.json` with
-   `skill_read` (file param), copy its shape and replace the content.
-4. Read `scripts/build_report.py` with `skill_read` (file param), save it unchanged to your
-   computer as `build_report.py`, then run it:
+   `skill_read` (file param), copy its shape and replace the content. Write it as several small
+   files, never one long one, because a long tool call gets cut off: `1.json` with `title` and the
+   other top fields, then one file per one or two sections as `{"sections": [...]}`, and a last
+   one with `source` and `signature`.
+4. Download the script to your computer and run it. Do not read it or type it out:
 
    ```
+   curl -fsSLO https://raw.githubusercontent.com/zunzureal/ngent-skills/main/thai-business-report/scripts/build_report.py
    pip install python-docx   # only if the import fails
-   python3 build_report.py spec.json report.docx
+   python3 build_report.py 1.json 2.json 3.json report.docx
    ```
+
+   Only if the download fails, read `scripts/build_report.py` with `skill_read` (file param) and
+   save it unchanged in parts of about 100 lines, appending each part with its own command.
 
    Add `--font "Angsana New"` or another font only if the user asks for it.
 5. Read the finished text once against the writing rules below and fix what breaks them.
